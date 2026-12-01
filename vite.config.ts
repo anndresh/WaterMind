@@ -10,7 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['water-drop.svg'],
+      includeAssets: ['favicon.svg'],
       manifest: {
         name: 'Watermind · Seguimiento de hidratación',
         short_name: 'Watermind',
@@ -19,7 +19,7 @@ export default defineConfig({
         background_color: '#f6f9fb',
         display: 'standalone',
         start_url: '/',
-        icons: [{ src: '/water-drop.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+        icons: [{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
     }),
   ],
