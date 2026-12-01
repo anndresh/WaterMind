@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="20" fill="#64b5e3"/>
-  <path d="M32 10C25 21 17 29 17 39a15 15 0 0 0 30 0c0-10-8-18-15-29Z" fill="#fff"/>
-  <path d="M24 41a8 8 0 0 0 8 8" fill="none" stroke="#a9ddf5" stroke-linecap="round" stroke-width="3"/>
+  <!-- Older app shells still reference this path. Keep the artwork in sync with favicon.svg. -->
+  <rect width="64" height="64" rx="15" fill="#123d44"/>
+  <path d="M32 9c7 10 19 21 19 32a19 19 0 0 1-38 0c0-11 12-22 19-32Z" fill="#8ee9dc"/>
+  <path d="M23 39c7-6 12 6 18 0" fill="none" stroke="#123d44" stroke-width="4.5" stroke-linecap="round"/>
 </svg>
