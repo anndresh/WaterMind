@@ -99,19 +99,20 @@ function App() {
   const remaining = Math.max(0, profile.daily_goal_ml - consumed)
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || sessionUser) return
+    if (!supabase) return
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSessionUser(session?.user ? { id: session.user.id, email: session.user.email } : null)
+      setSessionUser((current) => {
+        const user = session?.user
+        if (!user) return null
+        return current?.id === user.id && current.email === user.email
+          ? current
+          : { id: user.id, email: user.email }
+      })
       if (_event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
       if (!session) setInitializing(false)
     })
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (error) setNotice(`No se pudo restaurar la sesión: ${error.message}`)
-      setSessionUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null)
-      setInitializing(false)
-    })
     return () => listener.subscription.unsubscribe()
-  }, [sessionUser])
+  }, [])
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000)
@@ -119,19 +120,30 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || sessionUser) return
+    if (isSupabaseConfigured) return
     storage.write('watermind.entries', entries)
     storage.write('watermind.profile', profile)
-  }, [entries, profile, sessionUser])
+  }, [entries, profile])
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !sessionUser) return
+    if (!supabase || !sessionUser) return
+    const client = supabase
+    const user = sessionUser
     let cancelled = false
     async function loadAccount() {
       setInitializing(true)
+      setEntries([])
+      setProfile(defaultProfile)
+      const { error: setupError } = await client.rpc('water_ensure_profile')
+      if (cancelled) return
+      if (setupError) {
+        setNotice(`No se pudo cargar tu perfil: ${setupError.message}`)
+        setInitializing(false)
+        return
+      }
       const [profileResult, entryResult] = await Promise.all([
-        supabase!.from('user_watermind').select('display_name,daily_goal_ml,preferred_unit,timezone,theme').eq('id', sessionUser!.id).single(),
-        supabase!.from('drink_entries_watermind').select('*').eq('user_id', sessionUser!.id).order('consumed_at', { ascending: false }).limit(1000),
+        client.from('water_user').select('display_name,daily_goal_ml,preferred_unit,timezone,theme').eq('id', user.id).single(),
+        client.from('water_drink_entry').select('*').eq('user_id', user.id).order('consumed_at', { ascending: false }).limit(1000),
       ])
       if (cancelled) return
       const failed = [profileResult.error, entryResult.error].find(Boolean)
@@ -170,8 +182,8 @@ function App() {
     if (isSupabaseConfigured && supabase && sessionUser) {
       const payload = { ...entry, user_id: sessionUser.id }
       const result = editingEntry
-        ? await supabase.from('drink_entries_watermind').update(payload).eq('id', editingEntry.id).eq('user_id', sessionUser.id)
-        : await supabase.from('drink_entries_watermind').insert(payload)
+        ? await supabase.from('water_drink_entry').update(payload).eq('id', editingEntry.id).eq('user_id', sessionUser.id)
+        : await supabase.from('water_drink_entry').insert(payload)
       if (result.error) {
         setNotice(`No se pudo guardar la bebida: ${result.error.message}`)
         setSaving(false)
@@ -190,7 +202,7 @@ function App() {
   async function deleteEntry(entry: DrinkEntry) {
     if (!window.confirm(`¿Eliminar el registro de ${drinkLabel(entry.drink_type).toLowerCase()} de ${formatVolume(entry.volume_ml, 'ml')}?`)) return
     if (isSupabaseConfigured && supabase && sessionUser) {
-      const { error } = await supabase.from('drink_entries_watermind').delete().eq('id', entry.id).eq('user_id', sessionUser.id)
+      const { error } = await supabase.from('water_drink_entry').delete().eq('id', entry.id).eq('user_id', sessionUser.id)
       if (error) {
         setNotice(`No se pudo eliminar el registro: ${error.message}`)
         return
@@ -202,7 +214,7 @@ function App() {
 
   async function updateProfile(next: Profile) {
     if (isSupabaseConfigured && supabase && sessionUser) {
-      const { error } = await supabase.from('user_watermind').update({
+      const { error } = await supabase.from('water_user').update({
         display_name: next.display_name,
         daily_goal_ml: next.daily_goal_ml,
         preferred_unit: next.preferred_unit,
@@ -231,7 +243,7 @@ function App() {
 
   async function signOut() {
     if (supabase) {
-      const { error } = await supabase.auth.signOut()
+      const { error } = await supabase.auth.signOut({ scope: 'local' })
       if (error) setNotice(`No se pudo cerrar la sesión: ${error.message}`)
     }
     setSessionUser(null)
@@ -240,7 +252,7 @@ function App() {
   }
 
   async function deleteAccount() {
-    if (!window.confirm('Esta acción elimina permanentemente tu cuenta, preferencias y registros. ¿Quieres continuar?')) return
+    if (!window.confirm('Esta acción elimina permanentemente tus preferencias y registros de WaterMind. ¿Quieres continuar?')) return
     if (!isSupabaseConfigured || !supabase || !sessionUser) {
       setEntries([])
       setProfile(defaultProfile)
@@ -249,16 +261,16 @@ function App() {
       setNotice('Se eliminaron los datos guardados en este navegador.')
       return
     }
-    const { error } = await supabase.functions.invoke('delete-account', { method: 'POST' })
+    const { error } = await supabase.from('water_user').delete().eq('id', sessionUser.id)
     if (error) {
-      setNotice(`No se pudo eliminar la cuenta. Verifica que la función delete-account esté desplegada: ${error.message}`)
+      setNotice(`No se pudieron eliminar tus datos de WaterMind: ${error.message}`)
       return
     }
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     setSessionUser(null)
     setEntries([])
     setProfile(defaultProfile)
-    setNotice('La cuenta y sus datos se eliminaron.')
+    setNotice('Se eliminaron tus datos de WaterMind.')
   }
 
   function exportCsv() {
@@ -391,16 +403,20 @@ function AuthScreen({ onAuthenticated, onNotice, notice }: {
     setWorking(true)
     try {
       if (mode === 'register') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName } } })
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { display_name: displayName }, emailRedirectTo: window.location.origin },
+        })
         if (error) onNotice(error.message)
         else if (data.session?.user) {
           onNotice('')
           onAuthenticated({ id: data.session.user.id, email: data.session.user.email })
         } else {
-          onNotice('La cuenta se creó, pero no se inició la sesión. Intenta iniciar sesión con los datos de esa cuenta.')
+          onNotice('Revisa tu correo para confirmar la cuenta. Después puedes iniciar sesión en WaterMind.')
         }
       } else if (mode === 'recovery') {
-        const { error } = await supabase.auth.resetPasswordForEmail(email)
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
         if (error) onNotice(error.message)
         else onNotice('Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.')
       } else {
@@ -421,7 +437,7 @@ function AuthScreen({ onAuthenticated, onNotice, notice }: {
         <h1>{mode === 'login' ? 'Qué gusto verte' : mode === 'register' ? 'Comienza a cuidarte' : 'Recupera tu acceso'}</h1>
         <p className="muted">{mode === 'recovery' ? 'Te enviaremos un enlace de recuperación a tu correo.' : 'Registra tu hidratación con calma, un día a la vez.'}</p>
         <form onSubmit={(event) => void submit(event)} className="auth-form">
-          {mode === 'register' && <label>Nombre<input required value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Cómo te llamas" /></label>}
+          {mode === 'register' && <label>Nombre<input required maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Cómo te llamas" /></label>}
           <label>Correo electrónico<input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.com" /></label>
           {mode !== 'recovery' && <label>Contraseña<input type="password" required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Al menos 8 caracteres" /></label>}
           <button className="primary-button full-width" disabled={working}>{working ? 'Un momento…' : mode === 'login' ? 'Iniciar sesión' : mode === 'register' ? 'Crear cuenta' : 'Enviar enlace'}</button>
@@ -683,7 +699,7 @@ function SettingsPage({ profile, userEmail, onSave, onExport, onDelete }: {
         <div className="settings-heading"><span className="large-soft-icon peach"><History size={21} /></span><div><span className="section-kicker">TUS DATOS</span><h3>Exportación y privacidad</h3></div></div>
         <p className="card-subtitle">Descarga una copia de tu historial en formato CSV. El archivo incluye fecha, bebida, volumen y estimación de hidratación.</p>
         <div className="privacy-note"><strong>Qué almacenamos</strong><p>Tu nombre, preferencias y registros de bebidas. En modo local permanecen en este navegador. Con Supabase se guardan en la base de datos de tu proyecto y están protegidos por políticas de acceso por usuario.</p></div>
-        <div className="settings-actions"><button className="secondary-button" onClick={onExport}>Descargar historial CSV</button><button className="danger-button" onClick={onDelete}>{isSupabaseConfigured ? 'Eliminar cuenta y datos' : 'Eliminar datos locales'}</button></div>
+        <div className="settings-actions"><button className="secondary-button" onClick={onExport}>Descargar historial CSV</button><button className="danger-button" onClick={onDelete}>{isSupabaseConfigured ? 'Eliminar datos de WaterMind' : 'Eliminar datos locales'}</button></div>
       </section>
       {!isSupabaseConfigured && <section className="card setup-card"><span className="large-soft-icon"><Droplets size={21} /></span><div><h3>Conecta tu propio proyecto Supabase</h3><p>Agrega las variables de entorno de tu proyecto y ejecuta la migración para activar cuentas, sincronización en PostgreSQL y copias de seguridad.</p><code>VITE_SUPABASE_URL</code><code>VITE_SUPABASE_ANON_KEY</code></div></section>}
     </div>

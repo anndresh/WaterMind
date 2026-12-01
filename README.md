@@ -26,13 +26,13 @@ No pongas una clave `service_role` en variables `VITE_*` ni en el navegador.
 
 ## Base de datos y autenticación
 
-Aplica `supabase/migrations/202610200001_initial_schema.sql` al proyecto Supabase. La migración crea exclusivamente las tablas `user_watermind`, `drink_entries_watermind` y `reminder_settings_watermind`, con políticas RLS vinculadas a `auth.uid()`. Las tablas no usan nombres genéricos compartidos, para no colisionar con las tablas preexistentes del proyecto.
+En producción, aplica `supabase/migrations/202612010001_shared_project.sql` en el proyecto existente `guatec-production`. Esta migración crea `public.water_user` y `public.water_drink_entry` con políticas RLS por `auth.uid()`. En una instalación anterior de WaterMind, renombra las tablas existentes y conserva sus filas, incluidos los recordatorios históricos si existen.
 
-La función `watermind_handle_new_user` crea el perfil al registrarse. Configura en Supabase Auth las URLs de sitio y redirección para los dominios local y de producción. Para habilitar eliminación de cuenta, despliega la función Edge `delete-account` con `SUPABASE_SERVICE_ROLE_KEY` configurada como secreto del servidor.
+La función `water_ensure_profile` crea un perfil al entrar a WaterMind por primera vez. La eliminación desde Ajustes borra el perfil y los registros de WaterMind y conserva la identidad compartida de Supabase Auth. Agrega los dominios de WaterMind a las URL de redirección permitidas en Supabase Auth para la confirmación por correo y la recuperación de contraseña.
 
 ## Despliegue web
 
-Importa el repositorio en Vercel, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` en los entornos que publicarás y despliega. `vercel.json` conserva el enrutamiento de la SPA. WaterMind no necesita un servidor Render: la autenticación y persistencia usan Supabase; la función de eliminación corre como Supabase Edge Function.
+En el proyecto `water-mind` de Vercel, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` antes de compilar. `vercel.json` conserva el enrutamiento de la SPA. Supabase gestiona la autenticación y persistencia.
 
 ## Verificación
 
